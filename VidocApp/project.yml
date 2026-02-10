@@ -1,0 +1,40 @@
+name: VidocApp
+options:
+  bundleIdPrefix: com.vidoc
+  deploymentTarget:
+    macOS: "14.0"
+  xcodeVersion: "15.0"
+  groupSortPosition: top
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+
+targets:
+  VidocApp:
+    type: application
+    platform: macOS
+    sources:
+      - Sources
+    resources:
+      - path: Sources/Resources
+        excludes:
+          - "VidocApp.entitlements"
+          - "Info.plist"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.vidoc.app
+        INFOPLIST_FILE: Sources/Resources/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Sources/Resources/VidocApp.entitlements
+        CODE_SIGN_ALLOW_ENTITLEMENTS_MODIFICATION: YES
+        ENABLE_HARDENED_RUNTIME: YES
+    dependencies: []
+
+  VidocAppTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - Tests
+    dependencies:
+      - target: VidocApp
