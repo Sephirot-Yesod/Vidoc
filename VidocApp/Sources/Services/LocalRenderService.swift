@@ -166,7 +166,6 @@ final class LocalRenderService: ObservableObject {
         outputURL: URL
     ) throws {
         let activeBlocks = wordBlocks
-            .filter { !$0.isDeleted }
             .sorted { $0.sortOrder < $1.sortOrder }
 
         var lines: [String] = []

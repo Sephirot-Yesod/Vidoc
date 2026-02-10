@@ -17,13 +17,25 @@ final class VideoPlayerViewModel: ObservableObject {
     /// Currently playing word block index (for highlight sync).
     @Published var activeWordBlockId: UUID?
 
+    /// When true, playback automatically skips over deleted segments (preview mode).
+    @Published var skipDeletedSegments: Bool = true
+
+    /// Merged deleted time ranges for skip logic and progress bar visualization.
+    /// Updated whenever wordBlocks changes.
+    @Published var deletedTimeRanges: [(start: Double, end: Double)] = []
+
     private var timeObserver: Any?
     private var boundaryObserver: Any?
     private var cancellables = Set<AnyCancellable>()
     private var statusObservation: NSKeyValueObservation?
+    private var isSeekingPastDeleted: Bool = false
 
     /// Reference to word blocks for time-based highlight computation.
-    var wordBlocks: [WordBlock] = []
+    var wordBlocks: [WordBlock] = [] {
+        didSet {
+            rebuildDeletedTimeRanges()
+        }
+    }
 
     init() {
         setupTimeObserver()
@@ -139,6 +151,20 @@ final class VideoPlayerViewModel: ObservableObject {
             let seconds = time.seconds
             guard seconds.isFinite else { return }
             self.currentTime = seconds
+
+            // Skip over deleted segments during playback
+            if self.skipDeletedSegments && self.isPlaying && !self.isSeekingPastDeleted {
+                if let deletedRange = self.findDeletedRange(containing: seconds) {
+                    self.isSeekingPastDeleted = true
+                    self.seek(to: deletedRange.end)
+                    // Small delay before allowing another skip to avoid rapid-fire seeks
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                        self.isSeekingPastDeleted = false
+                    }
+                    return
+                }
+            }
+
             self.updateActiveWordBlock(at: seconds)
         }
     }
@@ -146,11 +172,72 @@ final class VideoPlayerViewModel: ObservableObject {
     /// Update the active word block based on current playback time.
     private func updateActiveWordBlock(at time: Double) {
         let activeBlock = wordBlocks.first { block in
-            !block.isDeleted && time >= block.mediaStart && time < block.mediaEnd
+            time >= block.mediaStart && time < block.mediaEnd
         }
         if activeBlock?.id != activeWordBlockId {
             activeWordBlockId = activeBlock?.id
         }
+    }
+
+    // MARK: - Deleted Range Computation
+
+    /// Find a deleted range (gap) that contains the given time.
+    func findDeletedRange(containing time: Double) -> (start: Double, end: Double)? {
+        // Small tolerance to avoid skipping at exact boundaries
+        let tolerance = 0.01
+        return deletedTimeRanges.first { range in
+            time >= (range.start + tolerance) && time < (range.end - tolerance)
+        }
+    }
+
+    /// If the playhead is currently inside a deleted (gap) range, seek past it.
+    /// Called after block deletions to give immediate visual feedback.
+    func seekPastDeletedRangeIfNeeded() {
+        if let gap = findDeletedRange(containing: currentTime) {
+            seek(to: gap.end)
+        }
+    }
+
+    /// Rebuild the deleted time ranges by finding gaps in the timeline
+    /// where word blocks have been removed. Compares remaining blocks
+    /// against the full video duration to identify cut regions.
+    private func rebuildDeletedTimeRanges() {
+        guard duration > 0 else {
+            deletedTimeRanges = []
+            return
+        }
+
+        let sortedBlocks = wordBlocks.sorted { $0.mediaStart < $1.mediaStart }
+
+        guard !sortedBlocks.isEmpty else {
+            // All blocks removed — entire video is "deleted"
+            deletedTimeRanges = [(start: 0, end: duration)]
+            return
+        }
+
+        var gaps: [(start: Double, end: Double)] = []
+
+        // Gap before first block
+        if sortedBlocks[0].mediaStart > 0.1 {
+            gaps.append((start: 0, end: sortedBlocks[0].mediaStart))
+        }
+
+        // Gaps between consecutive blocks
+        for i in 0..<(sortedBlocks.count - 1) {
+            let gapStart = sortedBlocks[i].mediaEnd
+            let gapEnd = sortedBlocks[i + 1].mediaStart
+            // Only count gaps larger than 0.1s (to avoid micro-gaps from ASR precision)
+            if gapEnd - gapStart > 0.1 {
+                gaps.append((start: gapStart, end: gapEnd))
+            }
+        }
+
+        // Gap after last block
+        if let lastEnd = sortedBlocks.last?.mediaEnd, duration - lastEnd > 0.1 {
+            gaps.append((start: lastEnd, end: duration))
+        }
+
+        deletedTimeRanges = gaps
     }
 
     private func removeObservers() {

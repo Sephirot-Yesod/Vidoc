@@ -179,22 +179,32 @@ final class EditorViewModel: ObservableObject {
         playerVM.seekToWordBlock(block)
     }
 
-    /// Logically delete a word block (gray it out).
+    /// Permanently delete a word block (removed from list, Cmd+Z to undo).
+    /// Also skips the video past the deleted time range immediately.
     func deleteBlock(_ block: WordBlock) {
+        let deletedStart = block.mediaStart
+        let deletedEnd = block.mediaEnd
+
         let command = DeleteWordCommand(
             viewModel: self,
             blockId: block.id
         )
         undoManager.perform(command)
         autoSave()
-    }
 
-    /// Restore a logically deleted word block.
-    func restoreBlock(_ block: WordBlock) {
-        guard let _ = wordBlocks.firstIndex(where: { $0.id == block.id }) else { return }
-        let command = RestoreWordCommand(viewModel: self, blockId: block.id)
-        undoManager.perform(command)
-        autoSave()
+        // If the playhead is currently in the deleted block's time range,
+        // immediately seek past it to the next block.
+        if playerVM.currentTime >= deletedStart && playerVM.currentTime < deletedEnd {
+            // Find the next block after the deleted range
+            let nextBlock = wordBlocks
+                .sorted(by: { $0.mediaStart < $1.mediaStart })
+                .first(where: { $0.mediaStart >= deletedEnd })
+            if let next = nextBlock {
+                playerVM.seek(to: next.mediaStart)
+            } else if let lastBlock = wordBlocks.last {
+                playerVM.seek(to: lastBlock.mediaStart)
+            }
+        }
     }
 
     /// Trim a word block's start/end times.
@@ -227,17 +237,19 @@ final class EditorViewModel: ObservableObject {
 
     /// Batch-delete all filler words.
     func deleteAllFillers() {
-        let fillerIds = wordBlocks.filter { $0.isFiller && !$0.isDeleted }.map(\.id)
+        let fillerIds = wordBlocks.filter { $0.isFiller }.map(\.id)
         guard !fillerIds.isEmpty else { return }
-        let command = BatchDeleteFillersCommand(viewModel: self, blockIds: fillerIds)
+        let command = BatchDeleteCommand(viewModel: self, blockIds: fillerIds)
         undoManager.perform(command)
         autoSave()
+
+        // If playhead is now in a gap, seek to the nearest remaining block
+        playerVM.seekPastDeletedRangeIfNeeded()
     }
 
-    /// Build the timeline segments for export (non-deleted blocks in order).
+    /// Build the timeline segments for export (all remaining blocks in order).
     func buildTimeline() -> [TimelineSegment] {
         wordBlocks
-            .filter { !$0.isDeleted }
             .sorted { $0.sortOrder < $1.sortOrder }
             .map { TimelineSegment(mediaStart: $0.mediaStart, mediaEnd: $0.mediaEnd) }
     }
@@ -270,11 +282,19 @@ final class EditorViewModel: ObservableObject {
 
     // MARK: - Internal Mutation (used by Commands)
 
-    func setBlockDeleted(_ blockId: UUID, deleted: Bool) {
-        if let index = wordBlocks.firstIndex(where: { $0.id == blockId }) {
-            wordBlocks[index].isDeleted = deleted
-            playerVM.wordBlocks = wordBlocks
-        }
+    /// Physically remove a block from the array.
+    func removeBlock(_ blockId: UUID) {
+        wordBlocks.removeAll { $0.id == blockId }
+        refreshSortOrders()
+        playerVM.wordBlocks = wordBlocks
+    }
+
+    /// Re-insert a block at a specific index (for undo).
+    func insertBlock(_ block: WordBlock, at index: Int) {
+        let safeIndex = min(index, wordBlocks.count)
+        wordBlocks.insert(block, at: safeIndex)
+        refreshSortOrders()
+        playerVM.wordBlocks = wordBlocks
     }
 
     func setBlockTrim(_ blockId: UUID, start: Double, end: Double) {
@@ -287,20 +307,15 @@ final class EditorViewModel: ObservableObject {
 
     func applyMove(from source: IndexSet, to destination: Int) {
         wordBlocks.move(fromOffsets: source, toOffset: destination)
-        // Update sort orders
-        for (index, _) in wordBlocks.enumerated() {
-            wordBlocks[index].sortOrder = index
-        }
+        refreshSortOrders()
         playerVM.wordBlocks = wordBlocks
     }
 
-    func setBatchDeleted(_ blockIds: [UUID], deleted: Bool) {
-        for id in blockIds {
-            if let index = wordBlocks.firstIndex(where: { $0.id == id }) {
-                wordBlocks[index].isDeleted = deleted
-            }
+    /// Update sortOrder on all blocks to match their current array position.
+    private func refreshSortOrders() {
+        for index in wordBlocks.indices {
+            wordBlocks[index].sortOrder = index
         }
-        playerVM.wordBlocks = wordBlocks
     }
 
     // MARK: - Helpers

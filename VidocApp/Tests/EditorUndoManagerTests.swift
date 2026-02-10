@@ -13,17 +13,20 @@ final class EditorUndoManagerTests: XCTestCase {
 
         let blockId = vm.wordBlocks[0].id
 
-        // Delete
+        // Delete — block is physically removed
         vm.deleteBlock(vm.wordBlocks[0])
-        XCTAssertTrue(vm.wordBlocks[0].isDeleted)
+        XCTAssertEqual(vm.wordBlocks.count, 1)
+        XCTAssertNil(vm.wordBlocks.first(where: { $0.id == blockId }))
 
-        // Undo
+        // Undo — block is re-inserted
         vm.undoManager.undo()
-        XCTAssertFalse(vm.wordBlocks.first(where: { $0.id == blockId })!.isDeleted)
+        XCTAssertEqual(vm.wordBlocks.count, 2)
+        XCTAssertNotNil(vm.wordBlocks.first(where: { $0.id == blockId }))
 
-        // Redo
+        // Redo — block is removed again
         vm.undoManager.redo()
-        XCTAssertTrue(vm.wordBlocks.first(where: { $0.id == blockId })!.isDeleted)
+        XCTAssertEqual(vm.wordBlocks.count, 1)
+        XCTAssertNil(vm.wordBlocks.first(where: { $0.id == blockId }))
     }
 
     func testUndoRedo_TrimWord() {
@@ -54,23 +57,22 @@ final class EditorUndoManagerTests: XCTestCase {
             WordBlock(text: "那个", mediaStart: 2, mediaEnd: 2.5, isFiller: true, sortOrder: 3),
         ]
 
+        // Delete all fillers — physically removed
         vm.deleteAllFillers()
-
-        let deletedCount = vm.wordBlocks.filter(\.isDeleted).count
-        XCTAssertEqual(deletedCount, 2)
+        XCTAssertEqual(vm.wordBlocks.count, 2)
+        XCTAssertFalse(vm.wordBlocks.contains(where: { $0.isFiller }))
 
         // Undo should restore all fillers
         vm.undoManager.undo()
-        let deletedAfterUndo = vm.wordBlocks.filter(\.isDeleted).count
-        XCTAssertEqual(deletedAfterUndo, 0)
+        XCTAssertEqual(vm.wordBlocks.count, 4)
+        XCTAssertEqual(vm.wordBlocks.filter(\.isFiller).count, 2)
     }
 
-    func testBuildTimeline_ExcludesDeleted() {
+    func testBuildTimeline_AllRemainingBlocks() {
         let vm = EditorViewModel()
         vm.wordBlocks = [
             WordBlock(text: "A", mediaStart: 0, mediaEnd: 1, sortOrder: 0),
-            WordBlock(text: "B", mediaStart: 1, mediaEnd: 2, isDeleted: true, sortOrder: 1),
-            WordBlock(text: "C", mediaStart: 2, mediaEnd: 3, sortOrder: 2),
+            WordBlock(text: "C", mediaStart: 2, mediaEnd: 3, sortOrder: 1),
         ]
 
         let timeline = vm.buildTimeline()

@@ -14,7 +14,6 @@ struct MagneticTextStripView: View {
                         isActive: editorVM.playerVM.activeWordBlockId == block.id,
                         onSelect: { editorVM.selectBlock(block) },
                         onDelete: { editorVM.deleteBlock(block) },
-                        onRestore: { editorVM.restoreBlock(block) },
                         onTrim: { newStart, newEnd in
                             editorVM.trimBlock(block.id, newStart: newStart, newEnd: newEnd)
                         },

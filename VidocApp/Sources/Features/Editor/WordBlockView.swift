@@ -8,7 +8,6 @@ struct WordBlockView: View {
     let isActive: Bool
     let onSelect: () -> Void
     let onDelete: () -> Void
-    let onRestore: () -> Void
     let onTrim: (Double, Double) -> Void
     let onPreview: () -> Void
     let onStopPreview: () -> Void
@@ -37,15 +36,13 @@ struct WordBlockView: View {
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 4)
                         .padding(.vertical, 2)
-                        .background(.quaternary)
+                        .background(Color.gray.opacity(0.2))
                         .cornerRadius(4)
                 }
 
                 // Word text
                 Text(block.text)
                     .font(.body)
-                    .strikethrough(block.isDeleted)
-                    .foregroundStyle(block.isDeleted ? .tertiary : .primary)
 
                 Spacer()
 
@@ -73,22 +70,13 @@ struct WordBlockView: View {
                         .buttonStyle(.borderless)
                         .help("试听该片段")
 
-                        // Delete / restore button
-                        if block.isDeleted {
-                            Button(action: onRestore) {
-                                Image(systemName: "arrow.uturn.backward")
-                                    .font(.caption)
-                            }
-                            .buttonStyle(.borderless)
-                            .help("恢复")
-                        } else {
-                            Button(action: onDelete) {
-                                Image(systemName: "trash")
-                                    .font(.caption)
-                            }
-                            .buttonStyle(.borderless)
-                            .help("删除")
+                        // Delete button
+                        Button(action: onDelete) {
+                            Image(systemName: "trash")
+                                .font(.caption)
                         }
+                        .buttonStyle(.borderless)
+                        .help("删除 (Cmd+Z 撤销)")
                     }
                 }
             }
@@ -110,10 +98,9 @@ struct WordBlockView: View {
         .onTapGesture {
             onSelect()
         }
-        .opacity(block.isDeleted ? 0.5 : 1.0)
         // Filler word indicator
         .overlay(alignment: .topLeading) {
-            if block.isFiller && !block.isDeleted {
+            if block.isFiller {
                 Circle()
                     .fill(.orange)
                     .frame(width: 6, height: 6)

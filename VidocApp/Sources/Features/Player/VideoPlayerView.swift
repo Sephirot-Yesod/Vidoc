@@ -16,10 +16,11 @@ struct VideoPlayerView: View {
 
             // Playback controls
             VStack(spacing: 8) {
-                // Progress bar
+                // Progress bar with deleted range indicators
                 VideoProgressBar(
                     currentTime: $viewModel.currentTime,
                     duration: viewModel.duration,
+                    deletedTimeRanges: viewModel.deletedTimeRanges,
                     onSeek: { time in viewModel.seek(to: time) }
                 )
 
@@ -48,6 +49,24 @@ struct VideoPlayerView: View {
 
                     Spacer()
 
+                    // Preview mode toggle (skip deleted segments)
+                    Button(action: { viewModel.skipDeletedSegments.toggle() }) {
+                        HStack(spacing: 4) {
+                            Image(systemName: viewModel.skipDeletedSegments ? "scissors" : "film")
+                                .font(.caption)
+                            Text(viewModel.skipDeletedSegments ? "预览模式" : "完整播放")
+                                .font(.caption)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(viewModel.skipDeletedSegments ? Color.accentColor.opacity(0.15) : Color.gray.opacity(0.2))
+                        .cornerRadius(4)
+                    }
+                    .buttonStyle(.plain)
+                    .help(viewModel.skipDeletedSegments
+                          ? "预览模式：跳过已删除片段"
+                          : "完整播放：播放原始视频")
+
                     // Speed control
                     Menu {
                         ForEach([0.5, 1.0, 1.5, 2.0], id: \.self) { speed in
@@ -60,7 +79,7 @@ struct VideoPlayerView: View {
                             .font(.caption)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 2)
-                            .background(.quaternary)
+                            .background(Color.gray.opacity(0.2))
                             .cornerRadius(4)
                     }
 
@@ -88,10 +107,11 @@ struct VideoPlayerView: View {
     }
 }
 
-/// Draggable progress bar for video playback.
+/// Draggable progress bar for video playback with deleted-range indicators.
 struct VideoProgressBar: View {
     @Binding var currentTime: Double
     let duration: Double
+    let deletedTimeRanges: [(start: Double, end: Double)]
     let onSeek: (Double) -> Void
 
     @State private var isDragging = false
@@ -107,11 +127,26 @@ struct VideoProgressBar: View {
             ZStack(alignment: .leading) {
                 // Track background
                 Rectangle()
-                    .fill(.quaternary)
+                    .fill(Color.gray.opacity(0.2))
                     .frame(height: 4)
                     .cornerRadius(2)
 
-                // Filled portion
+                // Deleted range overlays (red translucent stripes)
+                if duration > 0 {
+                    ForEach(Array(deletedTimeRanges.enumerated()), id: \.offset) { _, range in
+                        let startFraction = CGFloat(range.start / duration)
+                        let endFraction = CGFloat(range.end / duration)
+                        let rangeWidth = max(1, (endFraction - startFraction) * width)
+
+                        Rectangle()
+                            .fill(Color.red.opacity(0.35))
+                            .frame(width: rangeWidth, height: 4)
+                            .cornerRadius(2)
+                            .offset(x: startFraction * width)
+                    }
+                }
+
+                // Filled portion (playback progress)
                 Rectangle()
                     .fill(.blue)
                     .frame(width: max(0, width * progress), height: 4)

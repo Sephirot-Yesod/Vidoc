@@ -57,31 +57,71 @@ final class EditorUndoManager: ObservableObject {
 
 // MARK: - Concrete Commands
 
-/// Delete (logically) a single word block.
+/// Permanently delete a single word block (physically remove it from the array).
+/// Stores the removed block and its index so undo can re-insert it.
 struct DeleteWordCommand: EditCommand {
     let viewModel: EditorViewModel
     let blockId: UUID
 
+    // Captured on init for undo
+    private let removedBlock: WordBlock
+    private let removedIndex: Int
+
+    init(viewModel: EditorViewModel, blockId: UUID) {
+        self.viewModel = viewModel
+        self.blockId = blockId
+        // Snapshot the block and its position before removal
+        if let index = viewModel.wordBlocks.firstIndex(where: { $0.id == blockId }) {
+            self.removedBlock = viewModel.wordBlocks[index]
+            self.removedIndex = index
+        } else {
+            // Fallback — should never happen
+            self.removedBlock = WordBlock(text: "", mediaStart: 0, mediaEnd: 0)
+            self.removedIndex = 0
+        }
+    }
+
     func execute() {
-        viewModel.setBlockDeleted(blockId, deleted: true)
+        viewModel.removeBlock(blockId)
     }
 
     func undo() {
-        viewModel.setBlockDeleted(blockId, deleted: false)
+        viewModel.insertBlock(removedBlock, at: removedIndex)
     }
 }
 
-/// Restore a logically deleted word block.
-struct RestoreWordCommand: EditCommand {
+/// Batch-delete multiple word blocks (e.g. all filler words).
+/// Stores all removed blocks and their indices for undo.
+struct BatchDeleteCommand: EditCommand {
     let viewModel: EditorViewModel
-    let blockId: UUID
+
+    // Captured on init: blocks and their original indices, sorted descending by index
+    private let removedEntries: [(index: Int, block: WordBlock)]
+
+    init(viewModel: EditorViewModel, blockIds: [UUID]) {
+        self.viewModel = viewModel
+        // Capture blocks with their current indices, sorted descending so removal order is safe
+        var entries: [(index: Int, block: WordBlock)] = []
+        for id in blockIds {
+            if let index = viewModel.wordBlocks.firstIndex(where: { $0.id == id }) {
+                entries.append((index: index, block: viewModel.wordBlocks[index]))
+            }
+        }
+        self.removedEntries = entries.sorted { $0.index > $1.index }
+    }
 
     func execute() {
-        viewModel.setBlockDeleted(blockId, deleted: false)
+        // Remove in reverse index order to keep indices valid
+        for entry in removedEntries {
+            viewModel.removeBlock(entry.block.id)
+        }
     }
 
     func undo() {
-        viewModel.setBlockDeleted(blockId, deleted: true)
+        // Re-insert in forward index order to restore original positions
+        for entry in removedEntries.reversed() {
+            viewModel.insertBlock(entry.block, at: entry.index)
+        }
     }
 }
 
@@ -137,19 +177,5 @@ struct ReorderWordsCommand: EditCommand {
             viewModel.wordBlocks[index].sortOrder = index
         }
         viewModel.playerVM.wordBlocks = viewModel.wordBlocks
-    }
-}
-
-/// Batch-delete all filler words.
-struct BatchDeleteFillersCommand: EditCommand {
-    let viewModel: EditorViewModel
-    let blockIds: [UUID]
-
-    func execute() {
-        viewModel.setBatchDeleted(blockIds, deleted: true)
-    }
-
-    func undo() {
-        viewModel.setBatchDeleted(blockIds, deleted: false)
     }
 }
